@@ -15,10 +15,10 @@ Sorties
   data/suivi.json           le dernier échange de chaque contact, et le nombre d'échanges.
 
 Règle de zone (même règle que zones_prescripteurs.py, validée le 19/11/2026)
-  - Zone = l'intercommunalité de l'adresse (EPT en petite couronne).
-  - Une structure seule de son type dans son département couvre tout le département.
-  - Les structures départementales (DAC, Département, ADIL, Anah, MDPH, ARS…) couvrent leur département.
-  - Les professionnels libéraux, commerces, établissements et CCAS n'ont pas de zone : un point seulement.
+  - Quatre catégories : CLIC, ECFR, EPCI, Département (Conseil départemental, MDS, MDPH). Les autres types sont ignorés.
+  - CLIC, ECFR, EPCI : l'intercommunalité de l'adresse (EPT en petite couronne).
+  - Un CLIC ou un ECFR seul de sa catégorie dans son département couvre tout le département.
+  - Département : tout le département.
   - Une fiche de suivi peut imposer la zone (champ "zone" : liste d'identifiants de zones ou "D14").
 
 Lancement :  python3 scripts/build.py
@@ -30,10 +30,16 @@ from datetime import datetime
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P = lambda *a: os.path.join(RACINE, *a)
 
-# Familles de zones, par valeur du « Type de prescripteur »
-ZONE_EPCI = ("CLIC", "Espace Conseil France Rénov", "CFPPA", "France Services", "EPCI", "CRT", "CPTS",
-             "SAD - Service", "SSIAD", "ADMR", "Assistantes sociales de secteur")
-ZONE_DEP = ("DAC", "Conseil départemental", "ADIL", "ANAH", "MDPH", "ARS", "CRAMIF", "Organismes sociaux")
+# Les quatre catégories de la carte, par valeur du « Type de prescripteur » HubSpot.
+# Zone : intercommunalité de l'adresse pour CLIC, ECFR et EPCI ; département entier pour le Département.
+FAMILLES = {
+    "CLIC - Centre Local d'Information et de Coordination": "CLIC",
+    "Espace Conseil France Rénov'": "ECFR",
+    "EPCI - Établissement Public de Coopération Intercommunale": "EPCI",
+    "Conseil départemental": "Département",
+    "CFPPA - Conférence des Financeurs de la Prévention de la Perte d'Autonomie": "Département",  # MDS
+    "MDPH - Maison Départementale des Personnes Handicapées": "Département",
+}
 
 def sans_accent(s):
     return ''.join(c for c in unicodedata.normalize('NFD', s or '') if unicodedata.category(c) != 'Mn').lower()
@@ -108,11 +114,10 @@ class Communes:
         return cands[0] if cands else None
 
 def famille(type_):
-    t = type_ or ''
-    if any(sans_accent(k) in sans_accent(t) for k in ZONE_DEP):
-        return 'dep'
-    if any(sans_accent(k) in sans_accent(t) for k in ZONE_EPCI):
-        return 'epci'
+    t = sans_accent(type_)
+    for k, v in FAMILLES.items():
+        if sans_accent(k) == t or sans_accent(k)[:20] == t[:20]:
+            return v
     return ''
 
 def decaler(lat, lon, ident):
@@ -139,7 +144,7 @@ def charger_suivi():
         lst.sort(key=lambda d: d.get('date', ''))
         dernier = dict(lst[-1])
         # un champ vide dans le dernier échange reprend la valeur connue la plus récente
-        for champ in ('connait', 'oriente_vers', 'support', 'depliants', 'zone', 'structure'):
+        for champ in ('connait', 'oriente_vers', 'support', 'depliants', 'zone', 'structure', 'commune', 'categorie'):
             if not dernier.get(champ):
                 for d in reversed(lst[:-1]):
                     if d.get(champ):
@@ -154,7 +159,11 @@ def main():
     com = Communes()
     chemin = P('data', 'hubspot_export.csv')
     if not os.path.exists(chemin):
-        sys.exit("data/hubspot_export.csv introuvable : déposez l'export HubSpot à cet endroit.")
+        print("⚠️  data/hubspot_export.csv introuvable : la carte est publiée sans prescripteurs.")
+        json.dump({'genere_le': datetime.now().strftime('%Y-%m-%d %H:%M'), 'contacts': []},
+                  open(P('data', 'prescripteurs.json'), 'w', encoding='utf-8'))
+        json.dump(charger_suivi(), open(P('data', 'suivi.json'), 'w', encoding='utf-8'), ensure_ascii=False)
+        return
     rows = lire_csv(chemin)
     H = list(rows[0].keys())
     C = dict(id=colonne(H, 'Record ID') if colonne(H, 'Record ID', obligatoire=False) else colonne(H, 'ID de fiche'),
@@ -172,17 +181,24 @@ def main():
         C['prenom'] = None
     suivi = charger_suivi()
 
-    contacts, sans_lieu = [], Counter()
+    contacts, sans_lieu, hors, vus = [], Counter(), 0, set()
     for r in rows:
         hid = re.sub(r'\D', '', r.get(C['id'], ''))
         if not hid:
             continue
+        vus.add(hid)
         type_ = (r.get(C['type']) or '').strip()
+        fam = famille(type_) or (suivi.get(hid, {}).get('categorie') or '')
+        if fam not in ('CLIC', 'ECFR', 'EPCI', 'Département'):
+            hors += 1
+            continue
         deps = [d.strip().zfill(2) for d in re.split(r'[;,]', r.get(C['dep'], '') if C['dep'] else '') if d.strip()]
         code = com.trouver(r.get(C['cp'], '') if C['cp'] else '', r.get(C['ville'], '') if C['ville'] else '',
                            deps[0] if deps else '')
         nom = ' '.join(x for x in ((r.get(C['prenom']) or '').strip() if C['prenom'] else '',
                                    (r.get(C['nom']) or '').strip() if C['nom'] else '') if x)
+        if not code and suivi.get(hid, {}).get('commune') in com.c:
+            code = suivi[hid]['commune']
         if not code:
             sans_lieu[type_ or '(sans type)'] += 1
             continue
@@ -200,22 +216,31 @@ def main():
                                    (r.get(C['cp']) or '').strip() if C['cp'] else '',
                                    (r.get(C['ville']) or '').strip() if C['ville'] else '') if v),
             v=x[0], p=phase, lc=date_iso(r.get(C['last'], '')) if C['last'] else '',
-            f=famille(type_), u=x[2] if not code.startswith('75') else '', la=lat, lo=lon))
+            g=fam, u=x[2] if not code.startswith('75') else '', la=lat, lo=lon))
+
+    # contacts absents de l'export mais décrits dans un fichier de suivi (champs "categorie" et "commune")
+    for hid, sv in suivi.items():
+        if hid in vus or sv.get('categorie') not in ('CLIC', 'ECFR', 'EPCI', 'Département') or sv.get('commune') not in com.c:
+            continue
+        x = com.c[sv['commune']]
+        lat, lon = decaler(x[3], x[4], hid)
+        contacts.append(dict(i=hid, n=sv.get('structure') or hid, t=sv['categorie'], c='', d=x[1], a='', v=x[0], p='Réactivé',
+                             lc=sv.get('date', ''), g=sv['categorie'], u=x[2] if not sv['commune'].startswith('75') else '', la=lat, lo=lon))
 
     # structure seule de son type dans son département → tout le département
-    n_type_dep = Counter((c['t'], c['d']) for c in contacts if c['f'] == 'epci')
+    n_fam_dep = Counter((c['g'], c['d']) for c in contacts)
     for c in contacts:
-        if c['f'] == 'dep':
+        if c['g'] == 'Département':
             c['z'] = ['D' + c['d']]
-        elif c['f'] == 'epci':
-            c['z'] = ['D' + c['d']] if n_type_dep[(c['t'], c['d'])] == 1 else ([c['u']] if c['u'] else [])
-        else:
-            c['z'] = []
+        elif c['g'] == 'EPCI':
+            c['z'] = [c['u']] if c['u'] else []
+        else:  # CLIC, ECFR : seule structure de sa catégorie dans le département → tout le département
+            c['z'] = ['D' + c['d']] if n_fam_dep[(c['g'], c['d'])] == 1 else ([c['u']] if c['u'] else [])
         s = suivi.get(c['i'])
         if s and s.get('zone'):
             z = s['zone']
             c['z'] = [z] if isinstance(z, str) else list(z)
-        del c['u'], c['f']
+        del c['u']
 
     os.makedirs(P('data'), exist_ok=True)
     json.dump({'genere_le': datetime.now().strftime('%Y-%m-%d %H:%M'), 'contacts': contacts},
@@ -224,11 +249,11 @@ def main():
 
     ids = {c['i'] for c in contacts}
     orphelins = [k for k in suivi if k not in ids]
-    print(f"Contacts placés : {len(contacts)} · fiches de suivi : {len(suivi)}")
+    print(f"Contacts placés : {len(contacts)} · hors des 4 catégories (ignorés) : {hors} · fiches de suivi : {len(suivi)}")
     if sans_lieu:
         print(f"Contacts sans commune reconnue (non placés) : {sum(sans_lieu.values())} → {dict(sans_lieu.most_common(8))}")
     if orphelins:
-        print(f"⚠️  Fiches de suivi dont le contact n'est pas dans l'export : {', '.join(orphelins)}")
+        print(f"Fiches de suivi non affichées (contact hors des 4 catégories ou sans commune) : {', '.join(orphelins)}")
 
 if __name__ == '__main__':
     main()

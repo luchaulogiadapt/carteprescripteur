@@ -1,8 +1,8 @@
 # Carte des prescripteurs – Logiadapt'
 
-Carte de tous les prescripteurs suivis dans HubSpot (CLIC, ECFR, MDS, DAC, CCAS, France Services, libéraux…), avec leur zone d'intervention. La zone devient verte quand on a échangé avec le prescripteur pendant le trimestre en cours.
+Carte des prescripteurs institutionnels suivis dans HubSpot, en quatre catégories : **CLIC**, **ECFR**, **EPCI** et **Département** (Conseil départemental, MDS, MDPH), avec leur zone d'intervention. La zone devient verte quand on a échangé avec le prescripteur pendant le trimestre en cours.
 
-- **Filtres** : par type (plusieurs à la fois), par département, par statut (échangé ce trimestre, contacté sans échange, pas contacté) et par recherche.
+- **Filtres** : par catégorie (une ou plusieurs à la fois), par département, par statut (échangé ce trimestre, contacté sans échange, pas contacté) et par recherche.
 - **Fiche d'un prescripteur** (au clic) : lien HubSpot, adresse, zone, date du dernier échange, dernière activité HubSpot, phase, dépliants, opérateurs qu'il connaît, vers qui il oriente, avec quel support, résumé. Un champ inconnu reste vide.
 - **Clic sur une zone** : liste des prescripteurs qui la couvrent.
 - **Bouton « Comparer les comptes rendus »** : tous les comptes rendus des prescripteurs affichés dans un même tableau, triable par colonne.
@@ -14,7 +14,7 @@ Carte de tous les prescripteurs suivis dans HubSpot (CLIC, ECFR, MDS, DAC, CCAS,
 | Fichier | Rôle |
 |---|---|
 | `index.html` | La carte (Leaflet). |
-| `data/hubspot_export.csv` | Export HubSpot des contacts prescripteurs. **À remplacer à chaque mise à jour complète.** |
+| `data/hubspot_export.csv` | Export HubSpot des contacts des quatre catégories (1 404 contacts au 14/12/2026). **À remplacer à chaque mise à jour complète.** |
 | `data/suivi/*.json` | Un fichier par échange avec un prescripteur. Créé par l'artefact « Compte rendu prescripteur ». |
 | `data/geo/` | Contours des intercommunalités (EPT en petite couronne) et des départements, simplifiés. |
 | `scripts/build.py` | Construit `data/prescripteurs.json` et `data/suivi.json` à partir des deux sources ci-dessus. |
@@ -41,8 +41,8 @@ Pour corriger un échange : ouvrez son fichier dans `data/suivi`, cliquez sur le
 
 ## Mise à jour complète depuis HubSpot (une fois par mois, par exemple)
 
-1. HubSpot → Contacts → filtre **« Catégorie de prescripteur » est connue**.
-2. **Exporter** → format CSV, avec ces colonnes : Record ID, Prénom, Nom, Type de prescripteur, Catégorie de prescripteur, Département d'intervention, Adresse, Code postal, Ville, Phase du contact prescripteur, Last Contacted.
+1. HubSpot → Contacts → filtre **« Type de prescripteur »** est l'un de : CLIC, ECFR, EPCI, Conseil départemental, MDS – Maison de la Solidarité, MDPH.
+2. **Exporter** → format CSV, avec ces colonnes : Record ID, Prénom, Nom, Type de prescripteur, Département d'intervention, Adresse, Code postal, Ville, Phase du contact prescripteur, Last Contacted.
 3. Renommez le fichier `hubspot_export.csv`.
 4. GitHub → dossier `data` → **Add file → Upload files** → déposez le fichier (il remplace l'ancien) → **Commit changes**.
 
@@ -51,9 +51,10 @@ Pour corriger un échange : ouvrez son fichier dans `data/suivi`, cliquez sur le
 - **Échangé ce trimestre (vert)** : un compte rendu daté de ce trimestre, ou la phase « (Ré)activé » avec une activité HubSpot ce trimestre. Le trimestre se recalcule tout seul (le 1er janvier, avril, juillet et octobre, tout redevient « à appeler »).
 - **Contacté, sans échange (orange)** : une activité HubSpot ce trimestre (mail de campagne par exemple), ou la phase « Tentative de contact en cours ».
 - **Zone d'intervention** (même règle que `zones_prescripteurs.py`, validée le 19/11/2026) :
-  - l'intercommunalité de l'adresse (EPT en petite couronne) pour les CLIC, ECFR, MDS, France Services, EPCI, CRT, CPTS, SAD, SSIAD, ADMR ;
-  - tout le département pour une structure seule de son type dans son département, et pour les DAC, le Département, l'ADIL, l'Anah, la MDPH, l'ARS ;
-  - pas de zone (un point seulement) pour les libéraux, établissements, commerces et CCAS.
+  - CLIC, ECFR, EPCI : l'intercommunalité de l'adresse (EPT en petite couronne) ;
+  - un CLIC ou un ECFR seul de sa catégorie dans son département : tout le département ;
+  - Département : tout le département.
+  - Les autres types HubSpot (CCAS, France Services, libéraux…) ne sont pas sur la carte.
   - Un compte rendu peut imposer une autre zone avec le champ `"zone"` : `["D14"]` pour tout le Calvados, ou une liste d'identifiants d'intercommunalités (numéro SIREN, visible dans `data/geo/zones.geojson`).
 
 ## Format d'un fichier de suivi
@@ -73,6 +74,8 @@ Pour corriger un échange : ouvrez son fichier dans `data/suivi`, cliquez sur le
 ```
 
 Un champ vide reprend la dernière valeur connue d'un échange précédent.
+
+Deux champs facultatifs servent quand la fiche HubSpot n'a ni code postal ni ville, ou n'est pas typée : `"commune"` (code INSEE, par exemple `"14366"` pour Lisieux) et `"categorie"` (`"CLIC"`, `"ECFR"`, `"EPCI"` ou `"Département"`).
 
 ## Tester sur un ordinateur
 

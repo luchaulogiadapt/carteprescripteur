@@ -83,19 +83,17 @@ td a{color:var(--blue);font-weight:600;text-decoration:none}
 
     <h2>Statut ce trimestre</h2>
     <div class="legend" id="statuts">
-      <label><input type="checkbox" value="ok" checked><span class="sw" style="background:var(--ok)"></span>Échangé ce trimestre (zone en vert)</label>
-      <label><input type="checkbox" value="try" checked><span class="sw" style="background:var(--try)"></span>Contacté, sans échange</label>
-      <label><input type="checkbox" value="none" checked><span class="sw" style="background:var(--none)"></span>Pas contacté ce trimestre</label>
+      <label><input type="checkbox" value="ok" checked><span class="sw" style="background:var(--ok)"></span>Échangé ce trimestre (point et zone en vert)</label>
+      <label><input type="checkbox" value="try" checked><span class="sw" style="background:#fff;border:2px solid var(--try)"></span>Contacté, sans échange (contour orange)</label>
+      <label><input type="checkbox" value="none" checked><span class="sw" style="background:#fff;border:1px solid var(--none)"></span>Pas contacté ce trimestre</label>
     </div>
 
-    <h2>Types de prescripteurs</h2>
-    <div class="row" style="flex-wrap:wrap;margin-bottom:6px">
-      <button class="btn" id="preset">Institutionnels</button>
-      <button class="btn" id="all">Tous</button>
-      <button class="btn" id="none">Aucun</button>
-    </div>
+    <h2>Catégories de prescripteurs</h2>
     <div class="types" id="types"></div>
-    <button class="btn" id="more" style="margin-top:6px"></button>
+    <div class="row" style="margin-top:6px">
+      <button class="btn" id="all">Toutes</button>
+      <button class="btn" id="none">Aucune</button>
+    </div>
 
     <h2>Affichage</h2>
     <div class="legend">
@@ -115,7 +113,7 @@ td a{color:var(--blue);font-weight:600;text-decoration:none}
     <b id="tcount"></b><button class="btn" id="close">Revenir à la carte</button>
   </div>
   <div style="overflow:auto"><table><thead><tr>
-    <th data-k="n">Structure</th><th data-k="t">Type</th><th data-k="d">Dép.</th><th data-k="date">Dernier échange</th>
+    <th data-k="n">Structure</th><th data-k="t">Catégorie</th><th data-k="d">Dép.</th><th data-k="date">Dernier échange</th>
     <th data-k="depliants">Dépliants</th><th data-k="connait">Connaît</th><th data-k="oriente_vers">Oriente vers</th>
     <th data-k="support">Support</th><th data-k="resume">Résumé</th></tr></thead><tbody id="tbody"></tbody></table></div>
 </div></div>
@@ -136,11 +134,12 @@ const LABELS = {
  "Résidence autonomie":"Résidences autonomie","CRAMIF - Caisse Régionale d'Assurance Maladie d'Île-de-France":"Escavie – CICAT (CRAMIF)",
  "Architectes":"Maîtrise d'œuvre et architectes","CAPEB - Confédération de l'Artisanat et des Petites Entreprises du Bâtiment":"Organisations du bâtiment"
 };
-const INSTIT = ["CLIC - Centre Local d'Information et de Coordination","Espace Conseil France Rénov'","CFPPA - Conférence des Financeurs de la Prévention de la Perte d'Autonomie",
+const _UNUSED = ["CLIC - Centre Local d'Information et de Coordination","Espace Conseil France Rénov'","CFPPA - Conférence des Financeurs de la Prévention de la Perte d'Autonomie",
  "DAC - Dispositif d'Appui à la Coordination","CCAS - Centre Communal d'Action Sociale","France Services","EPCI - Établissement Public de Coopération Intercommunale",
  "CRT - Centre de Ressources Territoriale","Conseil départemental","ADIL - Agence Départementale d'Information sur le Logement"];
 const PHASES = {"01 - Contacté sans réponse":"Tentative de contact en cours","03 - Objection récupéré":"À réactiver","Réactivé":"(Ré)activé","Plus actif":"Pas pertinent"};
-const PALETTE = ["#003189","#e2004f","#6590b6","#8e5bd8","#d97706","#0e7490","#b45309","#be185d","#475569","#7c3aed","#0369a1","#a16207"];
+const FAM = {"CLIC":"#003189","ECFR":"#e2004f","EPCI":"#8e5bd8","Département":"#0e7490"};
+const FAM_DESC = {"CLIC":"CLIC et pôles seniors","ECFR":"Espaces Conseil France Rénov'","EPCI":"Intercommunalités","Département":"Conseil départemental, MDS, MDPH"};
 const lab = t => LABELS[t] || t;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const val = s => s ? esc(s) : '<span class="empty">—</span>';
@@ -151,8 +150,8 @@ const QLABEL = `T${Math.floor(today.getMonth()/3)+1} ${today.getFullYear()}`;
 
 let C = [], S = {}, typeColor = {}, typeCount = {}, selected = new Set(), showAllTypes = false;
 const map = L.map("map", {preferCanvas:true, zoomControl:true}).setView([46.6, 2.4], 6);
-const tiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-  {maxZoom:18, attribution:'© OpenStreetMap, © CARTO'}).addTo(map);
+const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {maxZoom:18, opacity:.55, attribution:'© contributeurs OpenStreetMap'}).addTo(map);
 const canvas = L.canvas({padding:.3});
 let depLayer, zoneLayer, pts = L.layerGroup().addTo(map), zoneStat = {}, zoneNames = {}, highlight;
 
@@ -168,10 +167,9 @@ Promise.all(["data/prescripteurs.json","data/suivi.json","data/geo/zones.geojson
   .map(u => fetch(u).then(r => { if(!r.ok) throw new Error(u); return r.json(); })))
 .then(([P, suivi, zones, deps]) => {
   C = P.contacts; S = suivi || {};
-  C.forEach(c => { c.st = statut(c); c.s = S[c.i] || null; typeCount[c.t] = (typeCount[c.t]||0)+1; });
-  Object.keys(typeCount).sort((a,b)=>typeCount[b]-typeCount[a]).forEach((t,k) => typeColor[t] = PALETTE[k] || "#94a3b8");
-  INSTIT.forEach(t => typeCount[t] && selected.add(t));
-  if (!selected.size) Object.keys(typeCount).slice(0,8).forEach(t => selected.add(t));
+  C.forEach(c => { c.st = statut(c); c.s = S[c.i] || null; typeCount[c.g] = (typeCount[c.g]||0)+1; });
+  Object.keys(FAM).forEach(f => { typeColor[f] = FAM[f]; selected.add(f); });
+  if (!C.length) document.getElementById("stats").textContent = "Aucun prescripteur dans les données : déposez l'export HubSpot (data/hubspot_export.csv).";
   deps.features.forEach(f => zoneNames[f.properties.id] = f.properties.nom);
   zones.features.forEach(f => zoneNames[f.properties.id] = f.properties.nom);
   depLayer = L.geoJSON(deps, {renderer:canvas, style: f => zStyle(f, true), onEachFeature: bindZone}).addTo(map);
@@ -180,14 +178,14 @@ Promise.all(["data/prescripteurs.json","data/suivi.json","data/geo/zones.geojson
   document.getElementById("dep").insertAdjacentHTML("beforeend", depsList.map(d => `<option value="${esc(d)}">${esc(d)}${zoneNames["D"+d] ? " – "+esc(zoneNames["D"+d]) : ""}</option>`).join(""));
   document.getElementById("meta").textContent = `Données du ${fdate((P.genere_le||"").slice(0,10))} · trimestre en cours : ${QLABEL} (depuis le ${fdate(QSTART)})`;
   renderTypes(); refresh();
-}).catch(e => { document.getElementById("meta").textContent = "Données introuvables : " + e.message; });
+}).catch(e => { const m = "Données introuvables (" + e.message + ") : vérifiez que la construction GitHub s'est bien terminée."; document.getElementById("meta").textContent = m; document.getElementById("stats").textContent = m; });
 
 function visible(){
   const q = document.getElementById("q").value.trim().toLowerCase();
   const dep = document.getElementById("dep").value;
   const sts = new Set([...document.querySelectorAll("#statuts input:checked")].map(i => i.value));
-  return C.filter(c => selected.has(c.t) && sts.has(c.st) && (!dep || c.d === dep) &&
-    (!q || (c.n+" "+c.v+" "+lab(c.t)+" "+(c.s?c.s.structure||"":"")).toLowerCase().includes(q)));
+  return C.filter(c => selected.has(c.g) && sts.has(c.st) && (!dep || c.d === dep) &&
+    (!q || (c.n+" "+c.v+" "+c.g+" "+lab(c.t)+" "+(c.s?c.s.structure||"":"")).toLowerCase().includes(q)));
 }
 
 function zStyle(f, isDep){
@@ -200,7 +198,7 @@ function zStyle(f, isDep){
 function bindZone(f, layer){
   layer.on("click", e => {
     const z = zoneStat[f.properties.id]; if (!z) return;
-    const items = z.list.slice(0,40).map(c => `<li><span class="dot" style="display:inline-block;background:${c.st==="ok"?"#16955b":typeColor[c.t]}"></span> <a href="${HS(c.i)}" target="_blank" rel="noopener">${esc(c.s&&c.s.structure||c.n)}</a> <span class="empty">· ${esc(lab(c.t))}</span></li>`).join("");
+    const items = z.list.slice(0,40).map(c => `<li><span class="dot" style="display:inline-block;background:${c.st==="ok"?"#16955b":typeColor[c.g]}"></span> <a href="${HS(c.i)}" target="_blank" rel="noopener">${esc(c.s&&c.s.structure||c.n)}</a> <span class="empty">· ${esc(c.g)}</span></li>`).join("");
     L.popup().setLatLng(e.latlng).setContent(`<div class="pp"><h3>${esc(f.properties.nom)}</h3><div class="t">${z.list.length} prescripteur(s) affiché(s) couvrant cette zone · ${z.ok} échangé(s) ce trimestre</div><ul class="zl">${items}</ul></div>`).openOn(map);
   });
 }
@@ -214,8 +212,8 @@ function refresh(){
   pts.clearLayers();
   V.sort((a,b) => ({none:0,try:1,ok:2}[a.st]) - ({none:0,try:1,ok:2}[b.st])).forEach(c => {
     const ok = c.st === "ok";
-    L.circleMarker([c.la, c.lo], {renderer:canvas, radius: ok ? 7 : (c.st==="try" ? 5 : 4), weight: ok ? 2 : 1,
-      color: ok ? "#0b5c37" : "#fff", fillColor: ok ? "#16955b" : typeColor[c.t], fillOpacity: ok ? 1 : .85})
+    L.circleMarker([c.la, c.lo], {renderer:canvas, radius: ok ? 7 : (c.st==="try" ? 5 : 4), weight: ok || c.st==="try" ? 2 : 1,
+      color: ok ? "#0b5c37" : (c.st==="try" ? "#c98a12" : "#fff"), fillColor: ok ? "#16955b" : typeColor[c.g], fillOpacity: ok ? 1 : .85})
       .on("click", e => openContact(c, e.latlng)).addTo(pts);
   });
   const nOk = V.filter(c=>c.st==="ok").length, nZ = Object.values(zoneStat).filter(z=>z.ok).length;
@@ -228,7 +226,7 @@ function openContact(c, latlng){
   const st = {ok:`<span class="tag ok">Échangé ce trimestre</span>`, try:`<span class="tag try">Contacté, sans échange</span>`, none:`<span class="tag none">Pas contacté ce trimestre</span>`}[c.st];
   const zn = (c.z||[]).map(z => zoneNames[z] || z).join(", ");
   const html = `<div class="pp"><h3>${esc(s.structure || c.n)}</h3>
-    <div class="t">${s.structure && c.n && s.structure !== c.n ? esc(c.n)+" · " : ""}${esc(lab(c.t))}</div>${st}
+    <div class="t">${s.structure && c.n && s.structure !== c.n ? esc(c.n)+" · " : ""}${esc(c.g)}${lab(c.t) !== c.g ? " · " + esc(lab(c.t)) : ""}</div>${st}
     <dl>
       <dt>Adresse</dt><dd>${val(c.a || c.v)}</dd>
       <dt>Zone</dt><dd>${val(zn)}</dd>
@@ -251,24 +249,17 @@ function openContact(c, latlng){
 map.on("popupclose", () => { if (highlight) { map.removeLayer(highlight); highlight = null; } });
 
 function renderTypes(){
-  const all = Object.keys(typeCount).sort((a,b)=>typeCount[b]-typeCount[a]);
-  const list = showAllTypes ? all : all.slice(0, 10);
   const box = document.getElementById("types"); box.innerHTML = "";
-  list.forEach(t => {
+  Object.keys(FAM).forEach(t => {
     const el = document.createElement("label"); el.className = "type";
-    el.innerHTML = `<input type="checkbox" ${selected.has(t)?"checked":""}><span class="dot" style="background:${typeColor[t]}"></span><span class="lab"></span><span class="n">${typeCount[t].toLocaleString("fr-FR")}</span>`;
-    el.querySelector(".lab").textContent = lab(t); el.title = lab(t);
+    el.innerHTML = `<input type="checkbox" ${selected.has(t)?"checked":""}><span class="dot" style="background:${typeColor[t]}"></span><span class="lab"></span><span class="n">${(typeCount[t]||0).toLocaleString("fr-FR")}</span>`;
+    el.querySelector(".lab").textContent = t; el.title = FAM_DESC[t];
     el.querySelector("input").onchange = e => { e.target.checked ? selected.add(t) : selected.delete(t); refresh(); };
     box.appendChild(el);
   });
-  const more = document.getElementById("more");
-  more.textContent = showAllTypes ? "Afficher les 10 principaux types" : `Afficher tous les types (${all.length})`;
-  more.style.display = all.length > 10 ? "" : "none";
 }
-document.getElementById("more").onclick = () => { showAllTypes = !showAllTypes; renderTypes(); };
-document.getElementById("all").onclick = () => { Object.keys(typeCount).forEach(t => selected.add(t)); renderTypes(); refresh(); };
+document.getElementById("all").onclick = () => { Object.keys(FAM).forEach(t => selected.add(t)); renderTypes(); refresh(); };
 document.getElementById("none").onclick = () => { selected.clear(); renderTypes(); refresh(); };
-document.getElementById("preset").onclick = () => { selected = new Set(INSTIT.filter(t => typeCount[t])); renderTypes(); refresh(); };
 ["q","dep","zones"].forEach(id => document.getElementById(id).addEventListener("input", refresh));
 document.querySelectorAll("#statuts input").forEach(i => i.addEventListener("change", refresh));
 document.getElementById("dep").addEventListener("change", () => {
@@ -278,7 +269,7 @@ document.getElementById("dep").addEventListener("change", () => {
 
 let sortK = "date", sortDir = -1;
 function renderTable(){
-  const rows = visible().filter(c => c.s).map(c => ({c, n:c.s.structure||c.n, t:lab(c.t), d:c.d, ...c.s}));
+  const rows = visible().filter(c => c.s).map(c => ({c, n:c.s.structure||c.n, t:c.g, d:c.d, ...c.s}));
   rows.sort((a,b) => String(a[sortK]||"").localeCompare(String(b[sortK]||""), "fr") * sortDir);
   document.getElementById("tcount").textContent = `${rows.length} compte(s) rendu(s) pour les filtres en cours`;
   document.getElementById("tbody").innerHTML = rows.map(r => `<tr>
