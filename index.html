@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte des prescripteurs – Logiadapt'</title>
+<meta name="claude:search" content="Carte interactive des prescripteurs (CLIC, Espaces Conseil France Rénov', MDS, DAC, CCAS…) avec leur zone d'intervention, filtrable par type et par département. Les zones des prescripteurs avec qui on a échangé dans le trimestre passent en vert ; chaque fiche montre le dernier échange et ce que le prescripteur connaît. Un tableau compare les comptes rendus.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.18/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.18/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.18/latin-700.css">
+<style>
+:root{
+  --bg:#f5f8fd; --card:#fff; --ink:#1a1a1a; --soft:#5b6677; --line:#e5e7eb;
+  --blue:#003189; --marine:#06345d; --ok:#16955b; --ok-fill:#bfe8d3; --try:#c98a12; --none:#9aa4b2;
+  --r:8px; --r-s:4px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#fff;border-bottom:3px solid var(--blue)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--marine)}
+.brand .pill{width:26px;height:26px;border-radius:999px;background:var(--blue);display:grid;place-items:center}
+.brand .pill svg{width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2}
+header h1{font-size:16px;margin:0;font-weight:600}
+header .meta{margin-left:auto;color:var(--soft);font-size:12px}
+main{display:grid;grid-template-columns:340px 1fr;height:calc(100% - 52px)}
+aside{overflow:auto;padding:14px;border-right:1px solid var(--line);background:var(--card)}
+#map{height:100%;background:#eef2f8}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--soft);margin:16px 0 8px;font-weight:600}
+h2:first-child{margin-top:0}
+input[type=search],select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r);font:inherit;background:#fff;color:var(--ink)}
+.row{display:flex;gap:8px;align-items:center}
+.btn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer;color:var(--ink)}
+.btn:hover{border-color:var(--blue);color:var(--blue)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.types{display:flex;flex-direction:column;gap:2px}
+.type{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:var(--r-s);cursor:pointer;user-select:none}
+.type:hover{background:#f1f4fa}
+.type input{margin:0}
+.dot{width:11px;height:11px;border-radius:999px;flex:none;border:1px solid rgba(0,0,0,.15)}
+.type .lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.type .n{color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+.legend div{display:flex;align-items:center;gap:8px;margin:4px 0}
+.legend label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.sw{width:16px;height:12px;border-radius:3px;flex:none}
+.stats{margin-top:14px;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);font-size:13px}
+.stats b{font-variant-numeric:tabular-nums}
+.leaflet-popup-content{margin:12px 14px;font:13px/1.45 Inter,system-ui,sans-serif;min-width:260px;max-width:360px}
+.pp h3{margin:0 0 2px;font-size:15px}
+.pp .t{color:var(--soft);font-size:12px;margin-bottom:8px}
+.pp dl{display:grid;grid-template-columns:118px 1fr;gap:3px 8px;margin:8px 0 0}
+.pp dt{color:var(--soft)}
+.pp dd{margin:0}
+.empty{color:#b3bac5}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.tag.ok{background:var(--ok-fill);color:#0b5c37}
+.tag.try{background:#fbecc9;color:#7a5206}
+.tag.none{background:#eef1f5;color:#4b5563}
+.pp a.hs{display:inline-block;margin-top:10px;color:var(--blue);font-weight:600;text-decoration:none}
+.zl{max-height:220px;overflow:auto;margin:6px 0 0;padding:0;list-style:none}
+.zl li{padding:3px 0;border-top:1px solid var(--line)}
+#tableau{position:fixed;inset:52px 0 0 0;background:var(--bg);display:none;padding:16px;overflow:auto;z-index:1000}
+#tableau .card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px;box-shadow:0 2px 10px rgba(0,49,137,.06)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;vertical-align:top;padding:7px 8px;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:#fff;font-size:12px;color:var(--soft);cursor:pointer;white-space:nowrap}
+td a{color:var(--blue);font-weight:600;text-decoration:none}
+@media (max-width:760px){main{grid-template-columns:1fr;grid-template-rows:auto 60vh}aside{max-height:40vh}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="pill"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></span>Logiadapt</div>
+  <h1>Carte des prescripteurs</h1>
+  <span class="meta" id="meta">Chargement…</span>
+</header>
+<main>
+  <aside>
+    <h2>Rechercher</h2>
+    <input type="search" id="q" placeholder="Nom, ville, type…">
+    <h2>Département</h2>
+    <select id="dep"><option value="">Tous les départements</option></select>
+
+    <h2>Statut ce trimestre</h2>
+    <div class="legend" id="statuts">
+      <label><input type="checkbox" value="ok" checked><span class="sw" style="background:var(--ok)"></span>Échangé ce trimestre (zone en vert)</label>
+      <label><input type="checkbox" value="try" checked><span class="sw" style="background:var(--try)"></span>Contacté, sans échange</label>
+      <label><input type="checkbox" value="none" checked><span class="sw" style="background:var(--none)"></span>Pas contacté ce trimestre</label>
+    </div>
+
+    <h2>Types de prescripteurs</h2>
+    <div class="row" style="flex-wrap:wrap;margin-bottom:6px">
+      <button class="btn" id="preset">Institutionnels</button>
+      <button class="btn" id="all">Tous</button>
+      <button class="btn" id="none">Aucun</button>
+    </div>
+    <div class="types" id="types"></div>
+    <button class="btn" id="more" style="margin-top:6px"></button>
+
+    <h2>Affichage</h2>
+    <div class="legend">
+      <label><input type="checkbox" id="zones" checked>Zones d'intervention</label>
+      <div><span class="sw" style="background:var(--ok-fill);border:1px solid var(--ok)"></span>Zone d'un prescripteur échangé ce trimestre</div>
+      <div><span class="sw" style="background:#dbe4f3;border:1px solid #9fb2d6"></span>Zone couverte, sans échange ce trimestre</div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="cmp">Comparer les comptes rendus</button></div>
+  </aside>
+  <div id="map"></div>
+</main>
+
+<div id="tableau"><div class="card">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <b id="tcount"></b><button class="btn" id="close">Revenir à la carte</button>
+  </div>
+  <div style="overflow:auto"><table><thead><tr>
+    <th data-k="n">Structure</th><th data-k="t">Type</th><th data-k="d">Dép.</th><th data-k="date">Dernier échange</th>
+    <th data-k="depliants">Dépliants</th><th data-k="connait">Connaît</th><th data-k="oriente_vers">Oriente vers</th>
+    <th data-k="support">Support</th><th data-k="resume">Résumé</th></tr></thead><tbody id="tbody"></tbody></table></div>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const HS = id => `https://app-eu1.hubspot.com/contacts/139646545/record/0-1/${id}`;
+const LABELS = {
+ "CLIC - Centre Local d'Information et de Coordination":"CLIC","Espace Conseil France Rénov'":"ECFR – Espace Conseil France Rénov'",
+ "CFPPA - Conférence des Financeurs de la Prévention de la Perte d'Autonomie":"MDS – Maison de la Solidarité",
+ "DAC - Dispositif d'Appui à la Coordination":"DAC","CCAS - Centre Communal d'Action Sociale":"CCAS / CIAS",
+ "EPCI - Établissement Public de Coopération Intercommunale":"EPCI (intercommunalité)","IDEL - Infirmier Diplômé d'État Libéral":"Infirmiers libéraux",
+ "Masseur-Kinésithérapeute":"Kinésithérapeutes","SAD - Service Autonomie à Domicile":"SAD – Service autonomie à domicile",
+ "MSP - Maison de Santé Pluriprofessionnelle":"MSP et centres de santé","EHPAD - Établissement d'Hébergement pour Personnes Âgées Dépendantes":"Hébergement longue durée",
+ "SMR - Soins Médicaux et de Réadaptation":"SSR / SMR","PFR - Plateforme d'Accompagnement et de Répit":"Accueils de jour et répit",
+ "Clubs seniors / Clubs du 3e âge":"Clubs seniors","CRT - Centre de Ressources Territoriale":"CRT","SSIAD - Service de Soins Infirmiers à Domicile":"SSIAD",
+ "SAVS - Service d'Accompagnement à la Vie Sociale":"SAVS / SAMSAH","MJPM - Mandataire Judiciaire à la Protection des Majeurs":"Protection juridique des majeurs",
+ "Résidence autonomie":"Résidences autonomie","CRAMIF - Caisse Régionale d'Assurance Maladie d'Île-de-France":"Escavie – CICAT (CRAMIF)",
+ "Architectes":"Maîtrise d'œuvre et architectes","CAPEB - Confédération de l'Artisanat et des Petites Entreprises du Bâtiment":"Organisations du bâtiment"
+};
+const INSTIT = ["CLIC - Centre Local d'Information et de Coordination","Espace Conseil France Rénov'","CFPPA - Conférence des Financeurs de la Prévention de la Perte d'Autonomie",
+ "DAC - Dispositif d'Appui à la Coordination","CCAS - Centre Communal d'Action Sociale","France Services","EPCI - Établissement Public de Coopération Intercommunale",
+ "CRT - Centre de Ressources Territoriale","Conseil départemental","ADIL - Agence Départementale d'Information sur le Logement"];
+const PHASES = {"01 - Contacté sans réponse":"Tentative de contact en cours","03 - Objection récupéré":"À réactiver","Réactivé":"(Ré)activé","Plus actif":"Pas pertinent"};
+const PALETTE = ["#003189","#e2004f","#6590b6","#8e5bd8","#d97706","#0e7490","#b45309","#be185d","#475569","#7c3aed","#0369a1","#a16207"];
+const lab = t => LABELS[t] || t;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const val = s => s ? esc(s) : '<span class="empty">—</span>';
+const fdate = s => s ? s.split("-").reverse().join("/") : "";
+const today = new Date();
+const QSTART = `${today.getFullYear()}-${String(Math.floor(today.getMonth()/3)*3+1).padStart(2,"0")}-01`;
+const QLABEL = `T${Math.floor(today.getMonth()/3)+1} ${today.getFullYear()}`;
+
+let C = [], S = {}, typeColor = {}, typeCount = {}, selected = new Set(), showAllTypes = false;
+const map = L.map("map", {preferCanvas:true, zoomControl:true}).setView([46.6, 2.4], 6);
+const tiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+  {maxZoom:18, attribution:'© OpenStreetMap, © CARTO'}).addTo(map);
+const canvas = L.canvas({padding:.3});
+let depLayer, zoneLayer, pts = L.layerGroup().addTo(map), zoneStat = {}, zoneNames = {}, highlight;
+
+function statut(c){
+  const s = S[c.i];
+  const last = [s && s.date, c.p === "Réactivé" ? c.lc : ""].filter(Boolean).sort().pop() || "";
+  if (last && last >= QSTART) return "ok";
+  if ((c.lc && c.lc >= QSTART) || c.p === "01 - Contacté sans réponse") return "try";
+  return "none";
+}
+
+Promise.all(["data/prescripteurs.json","data/suivi.json","data/geo/zones.geojson","data/geo/departements.geojson"]
+  .map(u => fetch(u).then(r => { if(!r.ok) throw new Error(u); return r.json(); })))
+.then(([P, suivi, zones, deps]) => {
+  C = P.contacts; S = suivi || {};
+  C.forEach(c => { c.st = statut(c); c.s = S[c.i] || null; typeCount[c.t] = (typeCount[c.t]||0)+1; });
+  Object.keys(typeCount).sort((a,b)=>typeCount[b]-typeCount[a]).forEach((t,k) => typeColor[t] = PALETTE[k] || "#94a3b8");
+  INSTIT.forEach(t => typeCount[t] && selected.add(t));
+  if (!selected.size) Object.keys(typeCount).slice(0,8).forEach(t => selected.add(t));
+  deps.features.forEach(f => zoneNames[f.properties.id] = f.properties.nom);
+  zones.features.forEach(f => zoneNames[f.properties.id] = f.properties.nom);
+  depLayer = L.geoJSON(deps, {renderer:canvas, style: f => zStyle(f, true), onEachFeature: bindZone}).addTo(map);
+  zoneLayer = L.geoJSON(zones, {renderer:canvas, style: f => zStyle(f, false), onEachFeature: bindZone}).addTo(map);
+  const depsList = [...new Set(C.map(c => c.d))].sort();
+  document.getElementById("dep").insertAdjacentHTML("beforeend", depsList.map(d => `<option value="${esc(d)}">${esc(d)}${zoneNames["D"+d] ? " – "+esc(zoneNames["D"+d]) : ""}</option>`).join(""));
+  document.getElementById("meta").textContent = `Données du ${fdate((P.genere_le||"").slice(0,10))} · trimestre en cours : ${QLABEL} (depuis le ${fdate(QSTART)})`;
+  renderTypes(); refresh();
+}).catch(e => { document.getElementById("meta").textContent = "Données introuvables : " + e.message; });
+
+function visible(){
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const dep = document.getElementById("dep").value;
+  const sts = new Set([...document.querySelectorAll("#statuts input:checked")].map(i => i.value));
+  return C.filter(c => selected.has(c.t) && sts.has(c.st) && (!dep || c.d === dep) &&
+    (!q || (c.n+" "+c.v+" "+lab(c.t)+" "+(c.s?c.s.structure||"":"")).toLowerCase().includes(q)));
+}
+
+function zStyle(f, isDep){
+  const z = zoneStat[f.properties.id];
+  const on = document.getElementById("zones").checked;
+  if (!on || !z) return {color: isDep ? "#c3cbd8" : "transparent", weight: isDep ? 1 : 0, fillOpacity: 0, interactive: !!z && on};
+  return {color: z.ok ? "#16955b" : "#9fb2d6", weight: isDep ? 1.4 : .8, fillColor: z.ok ? "#57c08d" : "#c9d6ee",
+          fillOpacity: isDep ? (z.ok ? .22 : .12) : (z.ok ? .45 : .28)};
+}
+function bindZone(f, layer){
+  layer.on("click", e => {
+    const z = zoneStat[f.properties.id]; if (!z) return;
+    const items = z.list.slice(0,40).map(c => `<li><span class="dot" style="display:inline-block;background:${c.st==="ok"?"#16955b":typeColor[c.t]}"></span> <a href="${HS(c.i)}" target="_blank" rel="noopener">${esc(c.s&&c.s.structure||c.n)}</a> <span class="empty">· ${esc(lab(c.t))}</span></li>`).join("");
+    L.popup().setLatLng(e.latlng).setContent(`<div class="pp"><h3>${esc(f.properties.nom)}</h3><div class="t">${z.list.length} prescripteur(s) affiché(s) couvrant cette zone · ${z.ok} échangé(s) ce trimestre</div><ul class="zl">${items}</ul></div>`).openOn(map);
+  });
+}
+
+function refresh(){
+  const V = visible();
+  zoneStat = {};
+  V.forEach(c => (c.z||[]).forEach(z => { const s = zoneStat[z] ||= {ok:0, list:[]}; s.list.push(c); if (c.st==="ok") s.ok++; }));
+  Object.values(zoneStat).forEach(s => s.list.sort((a,b)=> (a.st==="ok"?0:1)-(b.st==="ok"?0:1)));
+  depLayer.setStyle(f => zStyle(f, true)); zoneLayer.setStyle(f => zStyle(f, false));
+  pts.clearLayers();
+  V.sort((a,b) => ({none:0,try:1,ok:2}[a.st]) - ({none:0,try:1,ok:2}[b.st])).forEach(c => {
+    const ok = c.st === "ok";
+    L.circleMarker([c.la, c.lo], {renderer:canvas, radius: ok ? 7 : (c.st==="try" ? 5 : 4), weight: ok ? 2 : 1,
+      color: ok ? "#0b5c37" : "#fff", fillColor: ok ? "#16955b" : typeColor[c.t], fillOpacity: ok ? 1 : .85})
+      .on("click", e => openContact(c, e.latlng)).addTo(pts);
+  });
+  const nOk = V.filter(c=>c.st==="ok").length, nZ = Object.values(zoneStat).filter(z=>z.ok).length;
+  document.getElementById("stats").innerHTML = `<b>${V.length.toLocaleString("fr-FR")}</b> prescripteurs affichés<br><b>${nOk}</b> échangés ce trimestre (${QLABEL})<br><b>${nZ}</b> zones « appelées » sur ${Object.keys(zoneStat).length} couvertes`;
+  if (document.getElementById("tableau").style.display === "block") renderTable();
+}
+
+function openContact(c, latlng){
+  const s = c.s || {};
+  const st = {ok:`<span class="tag ok">Échangé ce trimestre</span>`, try:`<span class="tag try">Contacté, sans échange</span>`, none:`<span class="tag none">Pas contacté ce trimestre</span>`}[c.st];
+  const zn = (c.z||[]).map(z => zoneNames[z] || z).join(", ");
+  const html = `<div class="pp"><h3>${esc(s.structure || c.n)}</h3>
+    <div class="t">${s.structure && c.n && s.structure !== c.n ? esc(c.n)+" · " : ""}${esc(lab(c.t))}</div>${st}
+    <dl>
+      <dt>Adresse</dt><dd>${val(c.a || c.v)}</dd>
+      <dt>Zone</dt><dd>${val(zn)}</dd>
+      <dt>Dernier échange</dt><dd>${s.date ? esc(fdate(s.date)) + (s.mode ? " · " + esc(s.mode) : "") : '<span class="empty">—</span>'}</dd>
+      <dt>Dernière activité HubSpot</dt><dd>${val(fdate(c.lc))}</dd>
+      <dt>Phase</dt><dd>${val(PHASES[c.p] || c.p)}</dd>
+      <dt>Dépliants</dt><dd>${val(s.depliants)}</dd>
+      <dt>Connaît</dt><dd>${val(s.connait)}</dd>
+      <dt>Oriente vers</dt><dd>${val(s.oriente_vers)}</dd>
+      <dt>Support</dt><dd>${val(s.support)}</dd>
+      <dt>Résumé</dt><dd>${val(s.resume)}</dd>
+    </dl>
+    <a class="hs" href="${HS(c.i)}" target="_blank" rel="noopener">Ouvrir la fiche HubSpot →</a></div>`;
+  L.popup({maxWidth:380}).setLatLng(latlng).setContent(html).openOn(map);
+  if (highlight) map.removeLayer(highlight);
+  const feats = [];
+  [depLayer, zoneLayer].forEach(g => g.eachLayer(l => { if ((c.z||[]).includes(l.feature.properties.id)) feats.push(l.feature); }));
+  if (feats.length) highlight = L.geoJSON({type:"FeatureCollection", features:feats}, {interactive:false, style:{color:"#003189", weight:3, fill:false, dashArray:"6 4"}}).addTo(map);
+}
+map.on("popupclose", () => { if (highlight) { map.removeLayer(highlight); highlight = null; } });
+
+function renderTypes(){
+  const all = Object.keys(typeCount).sort((a,b)=>typeCount[b]-typeCount[a]);
+  const list = showAllTypes ? all : all.slice(0, 10);
+  const box = document.getElementById("types"); box.innerHTML = "";
+  list.forEach(t => {
+    const el = document.createElement("label"); el.className = "type";
+    el.innerHTML = `<input type="checkbox" ${selected.has(t)?"checked":""}><span class="dot" style="background:${typeColor[t]}"></span><span class="lab"></span><span class="n">${typeCount[t].toLocaleString("fr-FR")}</span>`;
+    el.querySelector(".lab").textContent = lab(t); el.title = lab(t);
+    el.querySelector("input").onchange = e => { e.target.checked ? selected.add(t) : selected.delete(t); refresh(); };
+    box.appendChild(el);
+  });
+  const more = document.getElementById("more");
+  more.textContent = showAllTypes ? "Afficher les 10 principaux types" : `Afficher tous les types (${all.length})`;
+  more.style.display = all.length > 10 ? "" : "none";
+}
+document.getElementById("more").onclick = () => { showAllTypes = !showAllTypes; renderTypes(); };
+document.getElementById("all").onclick = () => { Object.keys(typeCount).forEach(t => selected.add(t)); renderTypes(); refresh(); };
+document.getElementById("none").onclick = () => { selected.clear(); renderTypes(); refresh(); };
+document.getElementById("preset").onclick = () => { selected = new Set(INSTIT.filter(t => typeCount[t])); renderTypes(); refresh(); };
+["q","dep","zones"].forEach(id => document.getElementById(id).addEventListener("input", refresh));
+document.querySelectorAll("#statuts input").forEach(i => i.addEventListener("change", refresh));
+document.getElementById("dep").addEventListener("change", () => {
+  const d = document.getElementById("dep").value; if (!d) return map.setView([46.6,2.4],6);
+  depLayer.eachLayer(l => { if (l.feature.properties.id === "D"+d) map.fitBounds(l.getBounds(), {padding:[20,20]}); });
+});
+
+let sortK = "date", sortDir = -1;
+function renderTable(){
+  const rows = visible().filter(c => c.s).map(c => ({c, n:c.s.structure||c.n, t:lab(c.t), d:c.d, ...c.s}));
+  rows.sort((a,b) => String(a[sortK]||"").localeCompare(String(b[sortK]||""), "fr") * sortDir);
+  document.getElementById("tcount").textContent = `${rows.length} compte(s) rendu(s) pour les filtres en cours`;
+  document.getElementById("tbody").innerHTML = rows.map(r => `<tr>
+    <td><a href="${HS(r.c.i)}" target="_blank" rel="noopener">${esc(r.n)}</a>${r.c.n && r.c.n !== r.n ? `<br><span class="empty">${esc(r.c.n)}</span>` : ""}</td>
+    <td>${esc(r.t)}</td><td>${esc(r.d)}</td><td>${val(fdate(r.date))}${r.c.st==="ok"?' <span class="tag ok">'+QLABEL+'</span>':""}</td>
+    <td>${val(r.depliants)}</td><td>${val(r.connait)}</td><td>${val(r.oriente_vers)}</td><td>${val(r.support)}</td><td>${val(r.resume)}</td></tr>`).join("");
+}
+document.querySelectorAll("th").forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : 1; sortK = k; renderTable(); });
+document.getElementById("cmp").onclick = () => { document.getElementById("tableau").style.display = "block"; renderTable(); };
+document.getElementById("close").onclick = () => { document.getElementById("tableau").style.display = "none"; };
+</script>
+</body>
+</html>
